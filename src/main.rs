@@ -1,26 +1,32 @@
 #![allow(irrefutable_let_patterns)]
 
+use anyhow::Result;
+
 mod handlers;
 
 mod grabs;
 mod input;
 mod state;
-mod winit;
+
+mod backend;
+mod renderer;
+mod shaders;
 
 use smithay::reexports::{calloop::EventLoop, wayland_server::Display};
-pub use state::Smallvil;
+pub use state::Dockland;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<()> {
     init_logging();
 
-    let mut event_loop: EventLoop<Smallvil> = EventLoop::try_new()?;
+    let mut event_loop: EventLoop<Dockland> = EventLoop::try_new()?;
 
-    let display: Display<Smallvil> = Display::new()?;
+    let display: Display<Dockland> = Display::new()?;
 
-    let mut state = Smallvil::new(&mut event_loop, display);
+    let mut state = Dockland::new(&mut event_loop, display);
 
-    // Open a Wayland/X11 window for our nested compositor
-    crate::winit::init_winit(&mut event_loop, &mut state)?;
+    // Open a LayerShell for our nested compositor instead of initializing
+    // a winit backend.
+    backend::layer_shell_init(&mut event_loop, &mut state)?;
 
     // Set WAYLAND_DISPLAY to our socket name, so child processes connect to Smallvil rather
     // than the host compositor
@@ -54,7 +60,7 @@ fn spawn_client() {
             std::process::Command::new(command).spawn().ok();
         }
         _ => {
-            std::process::Command::new("weston-terminal").spawn().ok();
+            std::process::Command::new("gnome-weather").spawn().ok();
         }
     }
 }

@@ -1,0 +1,16 @@
+[package]
+name = "dockland"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tracing-subscriber = { version = "0.3.16", features = ["env-filter"] }
+tracing = "0.1"
+bitflags = "2.2.1"
+smithay-client-toolkit = "0.20.0"
+wayland-client = "0.31"
+wayland-egl = "0.32"
+calloop-wayland-source = "0.4"
+smithay = { version = "0.7.0", features = ["wayland_frontend", "desktop"] }
+anyhow = "1.0.101"
+
