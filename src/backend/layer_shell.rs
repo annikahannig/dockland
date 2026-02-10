@@ -231,7 +231,7 @@ pub fn layer_shell_init(event_loop: &mut EventLoop<Dockland>, state: &mut Dockla
     let layer_surface =
         layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("dockland"), None);
 
-    let width: u32 = 840;
+    let width: u32 = 420;
     let height: u32 = 10;
     let size: Size<i32, Physical> = Size::from((width as i32, height as i32));
 

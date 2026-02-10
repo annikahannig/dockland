@@ -144,6 +144,9 @@ impl RenderElement<GlesRenderer> for WindowElement {
         opaque_regions: &[Rectangle<i32, Physical>],
     ) -> Result<(), GlesError> {
         // Render texture with shader
+        let geom = self.geometry(Scale::from(1.0));
+        let w = geom.size.w;
+        let h = geom.size.h;
         frame.render_texture_from_to(
             &self.texture,
             src,
@@ -153,7 +156,10 @@ impl RenderElement<GlesRenderer> for WindowElement {
             Transform::Normal,
             1.0,
             Some(&self.shader),
-            &[Uniform::new("time", self.time)],
+            &[
+                Uniform::new("time", self.time),
+                Uniform::new("size", (w as f32, h as f32)),
+            ],
         )?;
 
         Ok(())

@@ -8,6 +8,12 @@ uniform sampler2D tex;
 
 void main() {
     vec2 uv = v_coords;
+    vec2 xy = size * v_coords;
+
+    if(xy.y < 35.0) {
+        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
+        return;
+    }
 
     /*
     // Scanline effect
@@ -26,6 +32,8 @@ void main() {
     color *= 1.0 - (dist*2.0);
     gl_FragColor = vec4(color, a);
     */
+
+
 
     gl_FragColor = texture2D(tex, uv);
 }

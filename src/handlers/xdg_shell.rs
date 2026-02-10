@@ -28,60 +28,14 @@ use crate::{
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
     Dockland,
 };
-
-impl Dockland {
-    fn position_tiled(&self) -> Vec<(Window, Point<i32, Logical>)> {
-        let output = self.space.outputs().next().unwrap();
-        let output_geo = self.space.output_geometry(output).unwrap();
-
-        let windows: Vec<_> = self.space.elements_for_output(&output).cloned().collect();
-        let count = windows.len() as i32;
-        if count == 0 {
-            return vec![];
-        }
-
-        let tile_width = output_geo.size.w / count;
-
-        windows
-            .into_iter()
-            .enumerate()
-            .map(|(i, win)| {
-                let win_geo = win.geometry();
-                let x = output_geo.loc.x + (i as i32) * tile_width;
-                let y = output_geo.loc.y;
-                println!("WIN GEO: {:?}", win_geo);
-
-                // Resize window to fit its tile
-                if let Some(toplevel) = win.toplevel() {
-                    toplevel.with_pending_state(|state| {
-                        // state.size = Some(Size::from((tile_width, geo.size.h)));
-                    });
-                    toplevel.send_configure();
-                }
-
-                (win, Point::from((x, y)))
-            })
-            .collect()
-    }
-}
-
 impl XdgShellHandler for Dockland {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_shell_state
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
-        surface.with_pending_state(|state| {
-            println!("TOPLEVEL PENDING STATE: {:?}", state);
-        });
-
         let window = Window::new_wayland_window(surface);
         self.space.map_element(window, (0, 0), false);
-
-        let layout = self.position_tiled();
-        for (window, pos) in layout {
-            self.space.map_element(window, pos, false);
-        }
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {

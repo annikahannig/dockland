@@ -64,5 +64,5 @@ fn spawn_client() {
         }
     }
 
-    std::process::Command::new("gnome-calculator").spawn().ok();
+    std::process::Command::new("gnome-calendar").spawn().ok();
 }
