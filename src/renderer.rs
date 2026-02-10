@@ -17,7 +17,7 @@ use smithay::{
         renderer::{
             damage::OutputDamageTracker,
             element::surface::WaylandSurfaceRenderElement,
-            gles::{ffi, GlesError, GlesRenderer, GlesTexture},
+            gles::{ffi, GlesError, GlesRenderer, GlesTexProgram, GlesTexture, Uniform},
             utils::CommitCounter,
             Bind,
         },
@@ -86,11 +86,14 @@ fn render_window_to_texture(renderer: &mut GlesRenderer, window: &Window) -> Res
         let mut target = renderer.bind(&mut offscreen).unwrap();
         let mut frame = renderer.render(&mut target, win_size, Transform::Normal)?;
 
+        frame.clear(Color32F::from([0.0, 0.0, 0.0, 0.0]), &[damage])?;
+
         // Draw the window's render elements into this buffer
         for element in &elements {
             let geo = element.geometry(Scale::from(1.0));
             let src = element.src();
-            println!("E SRC: {:?} :: E GEO: {:?}", src, geo);
+            // println!("GEO: {:?}", geo);
+            // println!("SRC: {:?}", src);
             element.draw(&mut frame, src, geo, &[damage], &[damage])?;
         }
         let _sync = frame.finish()?;
@@ -102,6 +105,7 @@ fn render_window_to_texture(renderer: &mut GlesRenderer, window: &Window) -> Res
 pub struct WindowElement {
     id: Id,
     texture: GlesTexture,
+    shader: GlesTexProgram,
     geometry: Rectangle<i32, Logical>,
     time: f32,
 }
@@ -148,8 +152,8 @@ impl RenderElement<GlesRenderer> for WindowElement {
             opaque_regions,
             Transform::Normal,
             1.0,
-            None,
-            &[],
+            Some(&self.shader),
+            &[Uniform::new("time", self.time)],
         )?;
 
         Ok(())
@@ -171,6 +175,7 @@ impl Dockland {
                 id: Id::new(),
                 geometry: geo,
                 texture,
+                shader: backend.window_shader.clone(),
                 time: self.start_time.elapsed().as_secs_f32(),
             };
             render_elements.push(element);

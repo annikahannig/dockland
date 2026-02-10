@@ -63,4 +63,6 @@ fn spawn_client() {
             std::process::Command::new("gnome-weather").spawn().ok();
         }
     }
+
+    std::process::Command::new("gnome-calculator").spawn().ok();
 }

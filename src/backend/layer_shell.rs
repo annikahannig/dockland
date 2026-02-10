@@ -16,7 +16,7 @@ use smithay::{
         renderer::{
             damage::OutputDamageTracker,
             element::surface::WaylandSurfaceRenderElement,
-            gles::{GlesRenderer, GlesTarget},
+            gles::{GlesRenderer, GlesTarget, GlesTexProgram},
             Bind,
         },
     },
@@ -48,6 +48,7 @@ use wayland_client::{
     protocol::{wl_output, wl_surface},
     Connection, Proxy, QueueHandle,
 };
+use wayland_egl::WlEglSurface;
 
 use crate::Dockland;
 
@@ -64,6 +65,7 @@ pub struct LayerShellBackend {
     pub layer_surface: LayerSurface,
     pub render_surface: EGLSurface,
     pub renderer: GlesRenderer,
+    pub window_shader: GlesTexProgram,
 
     pub output: Output,
     pub damage_tracker: OutputDamageTracker,
@@ -227,14 +229,14 @@ pub fn layer_shell_init(event_loop: &mut EventLoop<Dockland>, state: &mut Dockla
     // Create layer surface
     let surface = compositor_state.create_surface(&qh);
     let layer_surface =
-        layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("smallvil"), None);
+        layer_shell.create_layer_surface(&qh, surface, Layer::Overlay, Some("dockland"), None);
 
     let width: u32 = 840;
-    let height: u32 = 680;
+    let height: u32 = 10;
     let size: Size<i32, Physical> = Size::from((width as i32, height as i32));
 
     layer_surface.set_size(width, height);
-    layer_surface.set_anchor(Anchor::TOP | Anchor::LEFT);
+    layer_surface.set_anchor(Anchor::TOP | Anchor::BOTTOM | Anchor::LEFT);
     layer_surface.set_keyboard_interactivity(KeyboardInteractivity::OnDemand);
     layer_surface.commit();
 
@@ -273,7 +275,10 @@ pub fn layer_shell_init(event_loop: &mut EventLoop<Dockland>, state: &mut Dockla
     };
 
     let _ = egl_context.unbind();
-    let renderer = unsafe { GlesRenderer::new(egl_context)? };
+    let mut renderer = unsafe { GlesRenderer::new(egl_context)? };
+
+    // Compile shaders
+    let window_shader = crate::shaders::compile_window_shader(&mut renderer)?;
 
     // Add output
     let mode = Mode {
@@ -319,6 +324,7 @@ pub fn layer_shell_init(event_loop: &mut EventLoop<Dockland>, state: &mut Dockla
         output,
         damage_tracker,
         size,
+        window_shader,
 
         loop_signal,
     });
