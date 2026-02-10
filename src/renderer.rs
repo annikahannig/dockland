@@ -73,10 +73,9 @@ fn render_window_to_texture(renderer: &mut GlesRenderer, window: &Window) -> Res
     let mut offscreen: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buf_size)?;
 
     let damage = Rectangle::from_size(win_size);
-    let offset = Point::from((-win_geo.loc.x, -win_geo.loc.y));
     let elements = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
         renderer,
-        offset,
+        Point::from((0, 0)),
         Scale::from(1.0),
         1.0,
     );
@@ -174,7 +173,7 @@ impl Dockland {
         // Render each window to its own offscreen texture
         let mut render_elements: Vec<WindowElement> = vec![];
         for win in self.space.elements_for_output(&backend.output) {
-            let geo = self.space.element_geometry(win).unwrap();
+            let geo = self.space.element_bbox(win).unwrap();
 
             let texture = render_window_to_texture(&mut backend.renderer, &win)?;
             let element = WindowElement {

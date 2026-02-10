@@ -10,10 +10,12 @@ void main() {
     vec2 uv = v_coords;
     vec2 xy = size * v_coords;
 
-    if(xy.y < 35.0) {
-        gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0);
-        return;
+    /*
+    if(xy.y < 65.0) {
+        // gl_FragColor = vec4(0.0, 0.0, 0.0, 0.0); return;
+        discard;
     }
+    */
 
     /*
     // Scanline effect
@@ -32,8 +34,12 @@ void main() {
     color *= 1.0 - (dist*2.0);
     gl_FragColor = vec4(color, a);
     */
+    vec4 color = texture2D(tex, uv);
+    float dist = distance(xy, vec2(150.0, 150.0));
 
+    if (dist < 0.1) {
+        color = vec4(1.0, 0.0, 0.0, 1.0);
+    }
 
-
-    gl_FragColor = texture2D(tex, uv);
+    gl_FragColor = color;
 }
