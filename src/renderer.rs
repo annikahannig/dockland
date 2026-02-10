@@ -6,6 +6,7 @@ use anyhow::{anyhow, Result};
 use calloop_wayland_source::WaylandSource;
 use smithay::{
     backend::{
+        allocator::Fourcc,
         egl::{
             context::{GlAttributes, PixelFormatRequirements},
             display::EGLDisplay,
@@ -16,7 +17,7 @@ use smithay::{
         renderer::{
             damage::OutputDamageTracker,
             element::surface::WaylandSurfaceRenderElement,
-            gles::{GlesError, GlesRenderer, GlesTexture},
+            gles::{ffi, GlesError, GlesRenderer, GlesTexture},
             utils::CommitCounter,
             Bind,
         },
@@ -52,7 +53,6 @@ use wayland_client::{
     Connection, Proxy, QueueHandle,
 };
 
-use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::{AsRenderElements, Element, Id};
 use smithay::backend::renderer::Offscreen;
 use smithay::backend::renderer::{element::RenderElement, Frame, ImportAll, Renderer, Texture};
@@ -63,41 +63,37 @@ use smithay::backend::renderer::{
 
 use crate::Dockland;
 
-fn render_window_to_texture(
-    renderer: &mut GlesRenderer,
-    window: &Window,
-    size: Size<i32, Logical>,
-) -> Result<GlesTexture> {
-    let phy_size: Size<i32, Physical> = size.to_physical_precise_round(Scale::from(1.0));
-    let buf_size = size.to_buffer(Scale::from(1), Transform::Normal);
+fn render_window_to_texture(renderer: &mut GlesRenderer, window: &Window) -> Result<GlesTexture> {
+    let win_box = window.bbox();
+    let win_geo = window.geometry();
+    let win_size: Size<i32, Physical> = win_box.size.to_physical_precise_round(Scale::from(1.0));
+    let buf_size = win_box.size.to_buffer(Scale::from(1), Transform::Normal);
+
     // Create an offscreen framebuffer/textur
     let mut offscreen: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buf_size)?;
-    let damage = Rectangle::from_size(phy_size);
+
+    let damage = Rectangle::from_size(win_size);
+    let offset = Point::from((-win_geo.loc.x, -win_geo.loc.y));
+    let elements = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
+        renderer,
+        offset,
+        Scale::from(1.0),
+        1.0,
+    );
 
     {
         // Bind the offscreen target and render into it
         let mut target = renderer.bind(&mut offscreen).unwrap();
-        let elements = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
-            renderer,
-            Point::from((0, 0)),
-            Scale::from(1.0),
-            1.0,
-        );
-
-        let mut frame = renderer.render(&mut target, phy_size, Transform::Normal)?;
-        frame.clear(Color32F::from([0.0, 0.0, 0.0, 0.0]), &[damage])?;
+        let mut frame = renderer.render(&mut target, win_size, Transform::Normal)?;
 
         // Draw the window's render elements into this buffer
         for element in &elements {
-            element.draw(
-                &mut frame,
-                element.src(),
-                element.geometry(Scale::from(1.0)),
-                &[damage],
-                &[damage],
-            )?;
+            let geo = element.geometry(Scale::from(1.0));
+            let src = element.src();
+            println!("E SRC: {:?} :: E GEO: {:?}", src, geo);
+            element.draw(&mut frame, src, geo, &[damage], &[damage])?;
         }
-        let _ = frame.finish()?;
+        let _sync = frame.finish()?;
     }
 
     Ok(offscreen)
@@ -120,7 +116,13 @@ impl Element for WindowElement {
     }
 
     fn src(&self) -> Rectangle<f64, Buffer> {
-        Rectangle::new(Point::new(0.0, 0.0), Size::new(100.0, 150.0))
+        // Source rect in the offscreen texture: starts at (0,0), size matches texture
+        Rectangle::from_size(
+            self.geometry
+                .size
+                .to_buffer(Scale::from(1), Transform::Normal),
+        )
+        .to_f64()
     }
 
     fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
@@ -137,8 +139,7 @@ impl RenderElement<GlesRenderer> for WindowElement {
         damage: &[Rectangle<i32, Physical>],
         opaque_regions: &[Rectangle<i32, Physical>],
     ) -> Result<(), GlesError> {
-        // frame.draw_solid(dst, damage, Color32F::from([0.23, 0.0, 0.24, 0.74]))?;
-        //
+        // Render texture with shader
         frame.render_texture_from_to(
             &self.texture,
             src,
@@ -147,6 +148,8 @@ impl RenderElement<GlesRenderer> for WindowElement {
             opaque_regions,
             Transform::Normal,
             1.0,
+            None,
+            &[],
         )?;
 
         Ok(())
@@ -158,70 +161,47 @@ impl Dockland {
     pub fn render_frame(&mut self, qh: &QueueHandle<Dockland>) -> Result<()> {
         let backend = self.backend.as_mut().unwrap();
 
-        /*
+        // Render each window to its own offscreen texture
+        let mut render_elements: Vec<WindowElement> = vec![];
+        for win in self.space.elements_for_output(&backend.output) {
+            let geo = self.space.element_geometry(win).unwrap();
 
-        let space_elements =
-            self.space
-                .render_elements_for_output(&mut backend.renderer, &backend.output, 1.0)?;
-        */
+            let texture = render_window_to_texture(&mut backend.renderer, &win)?;
+            let element = WindowElement {
+                id: Id::new(),
+                geometry: geo,
+                texture,
+                time: self.start_time.elapsed().as_secs_f32(),
+            };
+            render_elements.push(element);
+        }
+
+        // Bind the EGLSurface and composite the textured window elements
+        {
+            // GlesTarget::drop does not unbind the FBO after rendering a window
+            // to a texture.
+            //
+            // Manually reset to FBO 0 so the render targets the EGLSurface when
+            // rendering the window textures.
+            //
+            // It took me waaay to long figuring this out.
+            backend.renderer.with_context(|gl| unsafe {
+                gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
+            })?;
+
+            let mut target = backend.renderer.bind(&mut backend.render_surface)?;
+            backend.damage_tracker.render_output(
+                &mut backend.renderer,
+                &mut target,
+                0,
+                &render_elements,
+                [0.1, 0.1, 0.1, 0.9],
+            )?;
+        }
 
         // We damage the entire layer shell
-        let phy_size: Size<i32, Physical> = (backend.width as i32, backend.height as i32).into();
-        let damage = Rectangle::from_size(phy_size);
-
-        /*
-        let win_size: Size<i32, Logical> = (480, 240).into();
-        let win_pos: Point<i32, Logical> = (200, 200).into();
-        let win_geo = Rectangle::new(win_pos, win_size);
-        let render_elements = vec![WindowElement {
-            id: Id::new(),
-            geometry: win_geo,
-            time: self.start_time.elapsed().as_secs_f32(),
-        }];
-
-        {
-            let mut target = backend.renderer.bind(&mut backend.render_surface)?;
-            backend.damage_tracker.render_output(
-                &mut backend.renderer,
-                &mut target,
-                0,
-                &render_elements,
-                [0.1, 0.1, 0.1, 0.9],
-            )?;
-        }
-        */
-        let render_elements: Vec<WindowElement> = self
-            .space
-            .elements()
-            .map(|win| {
-                let geo = self.space.element_geometry(win).unwrap();
-                let texture =
-                    render_window_to_texture(&mut backend.renderer, &win, geo.size).unwrap();
-
-                WindowElement {
-                    id: Id::new(),
-                    geometry: geo,
-                    texture: texture,
-                    time: self.start_time.elapsed().as_secs_f32(),
-                }
-            })
-            .collect();
-
-        {
-            let mut target = backend.renderer.bind(&mut backend.render_surface)?;
-            backend.damage_tracker.render_output(
-                &mut backend.renderer,
-                &mut target,
-                0,
-                &render_elements,
-                [0.1, 0.1, 0.1, 0.9],
-            )?;
-        }
-
-        backend
-            .render_surface
-            .swap_buffers(Some(&mut [damage]))
-            .unwrap();
+        let damage = Rectangle::from_size(backend.size);
+        backend.render_surface.swap_buffers(Some(&mut [damage]))?;
 
         let output = backend.output.clone();
         self.space.elements().for_each(|window| {

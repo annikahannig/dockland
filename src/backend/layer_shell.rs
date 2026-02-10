@@ -44,9 +44,8 @@ use smithay_client_toolkit::{
     },
 };
 use wayland_client::{
-    delegate_dispatch,
     globals::registry_queue_init,
-    protocol::{wl_output, wl_registry, wl_surface},
+    protocol::{wl_output, wl_surface},
     Connection, Proxy, QueueHandle,
 };
 
@@ -57,8 +56,7 @@ use crate::Dockland;
 // and access the backend from there.
 #[derive(Debug)]
 pub struct LayerShellBackend {
-    pub width: u32,
-    pub height: u32,
+    pub size: Size<i32, Physical>,
 
     pub registry_state: RegistryState,
     pub client_output_state: ClientOutputState,
@@ -75,6 +73,15 @@ pub struct LayerShellBackend {
     pub loop_signal: LoopSignal,
 
     pub _egl_display: EGLDisplay,
+}
+
+impl LayerShellBackend {
+    fn resize(&mut self, size: (u32, u32)) {
+        let new_size = Size::from((size.0 as i32, size.1 as i32));
+        if !new_size.is_empty() {
+            self.size = new_size;
+        }
+    }
 }
 
 // Registry delegate
@@ -157,14 +164,10 @@ impl LayerShellHandler for Dockland {
         _: u32,
     ) {
         let backend = self.backend.as_mut().unwrap();
-
-        if configure.new_size.0 != 0 && configure.new_size.1 != 0 {
-            backend.width = configure.new_size.0;
-            backend.height = configure.new_size.1;
-        }
+        backend.resize(configure.new_size);
 
         let mode = Mode {
-            size: (backend.width as i32, backend.height as i32).into(),
+            size: backend.size,
             refresh: 60_000,
         };
         backend
@@ -173,7 +176,7 @@ impl LayerShellHandler for Dockland {
 
         backend
             .render_surface
-            .resize(backend.width as i32, backend.height as i32, 0, 0);
+            .resize(backend.size.w, backend.size.h, 0, 0);
 
         if !backend.configured {
             backend.configured = true;
@@ -228,6 +231,7 @@ pub fn layer_shell_init(event_loop: &mut EventLoop<Dockland>, state: &mut Dockla
 
     let width: u32 = 840;
     let height: u32 = 680;
+    let size: Size<i32, Physical> = Size::from((width as i32, height as i32));
 
     layer_surface.set_size(width, height);
     layer_surface.set_anchor(Anchor::TOP | Anchor::LEFT);
@@ -256,11 +260,7 @@ pub fn layer_shell_init(event_loop: &mut EventLoop<Dockland>, state: &mut Dockla
                 )
             })?;
 
-    let wl_egl_surface = wayland_egl::WlEglSurface::new(
-        layer_surface.wl_surface().id(),
-        width as i32,
-        height as i32,
-    )?;
+    let wl_egl_surface = WlEglSurface::new(layer_surface.wl_surface().id(), size.w, size.h)?;
 
     let render_surface = unsafe {
         EGLSurface::new(
@@ -277,13 +277,13 @@ pub fn layer_shell_init(event_loop: &mut EventLoop<Dockland>, state: &mut Dockla
 
     // Add output
     let mode = Mode {
-        size: (width as i32, height as i32).into(),
+        size: size,
         refresh: 60_000,
     };
     let output = Output::new(
         "dockland-0".to_string(),
         PhysicalProperties {
-            size: (0, 0).into(),
+            size: (0, 0).into(), // in mm
             subpixel: Subpixel::Unknown,
             make: "Dockland".into(),
             model: "LayerShell".into(),
@@ -318,8 +318,7 @@ pub fn layer_shell_init(event_loop: &mut EventLoop<Dockland>, state: &mut Dockla
         renderer,
         output,
         damage_tracker,
-        width,
-        height,
+        size,
 
         loop_signal,
     });
