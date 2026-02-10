@@ -75,34 +75,6 @@ impl Dockland {
             pos_y += height;
         }
 
-        /*
-        let layout = windows
-            .into_iter()
-            .enumerate()
-            .map(|(i, win)| {
-                let win_geo = win.geometry();
-                println!("HEIGHT: {:?}", win_geo.size);
-
-                let x = output_geo.loc.x;
-                let y = output_geo.loc.y + (i as i32) * tile_height;
-
-                // Resize window to fit its tile
-                if let Some(toplevel) = win.toplevel() {
-                    toplevel.with_pending_state(|state| {
-                        // state.size = Some(Size::from((tile_width, tile_height)));
-                    });
-                    toplevel.send_configure();
-                }
-
-                (win, Point::from((x, y)))
-            })
-            .collect();
-
-        for (window, pos) in layout {
-            self.space.map_element(window, pos, false);
-        }
-        */
-
         Ok(())
     }
 }
